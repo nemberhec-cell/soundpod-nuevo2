@@ -1,0 +1,10 @@
+SoundPod is a simple music player built with Jetpack Compose, offering a clean and modern interface for streaming music through public APIs.
+
+Key Features:
+• Background playback and queue management.
+• Save favorite artists and albums.
+• Import and manage playlists.
+• Open YouTube and YouTube Music links.
+• Sleep timer and audio controls.
+• Android Auto support.
+• Reliable background playback.
