@@ -1,0 +1,317 @@
+package com.github.soundpodnuevo.ui.screens.search
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialTheme.typography
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.util.UnstableApi
+import androidx.navigation.NavController
+import com.github.core.ui.LocalAppearance
+import com.github.innertube.Innertube
+import com.github.innertube.requests.searchSuggestions
+import com.github.soundpodnuevo.LocalPlayerPadding
+import com.github.soundpodnuevo.R
+import com.github.soundpodnuevo.db
+import com.github.soundpodnuevo.models.SearchQuery
+import com.github.soundpodnuevo.query
+import com.github.soundpodnuevo.ui.animations.LoadingAnimation
+import com.github.soundpodnuevo.ui.components.common.SettingsCard
+import com.github.soundpodnuevo.ui.components.common.StaticScreenLayout
+import com.github.soundpodnuevo.ui.navigation.Routes
+import com.github.soundpodnuevo.ui.screens.settings.SettingRow
+import com.github.soundpodnuevo.ui.screens.settings.SettingsColumn
+import com.github.soundpodnuevo.utils.pauseSearchHistoryKey
+import com.github.soundpodnuevo.utils.preferences
+import com.github.soundpodnuevo.utils.rememberVoiceSearchLauncher
+import com.github.soundpodnuevo.viewmodels.SearchViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
+
+@UnstableApi
+@Composable
+fun NewSearchLayout(
+    initialTextInput: String = "",
+    focusWhenReady: Boolean = true,
+    navController: NavController,
+    onBack: () -> Unit = { navController.popBackStack() },
+    onAlbumClick: (String) -> Unit,
+    onArtistClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val (colorPalette) = LocalAppearance.current
+    val playerPadding = LocalPlayerPadding.current
+
+    val searchViewModel: SearchViewModel = viewModel()
+
+    val textFieldState = rememberTextFieldState(initialText = initialTextInput)
+    val currentQueryText = textFieldState.text.toString()
+
+    var confirmedSearchQuery: String? by rememberSaveable { mutableStateOf(null) }
+    var history: List<SearchQuery> by remember { mutableStateOf(emptyList()) }
+    var suggestionsResult: Result<List<String>?>? by remember { mutableStateOf(null) }
+    var isLoadingSuggestions by remember { mutableStateOf(false) }
+
+    val focusRequester = remember { FocusRequester() }
+
+    val performSearch: (String) -> Unit = { queryText ->
+        if (queryText.isNotBlank()) {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+
+            textFieldState.setTextAndPlaceCursorAtEnd(queryText)
+            confirmedSearchQuery = queryText
+
+            searchViewModel.performSearch(queryText)
+
+            if (!context.preferences.getBoolean(pauseSearchHistoryKey, false)) {
+                query {
+                    db.insert(SearchQuery(query = queryText))
+                }
+            }
+        }
+    }
+
+    val launchVoiceSearch = rememberVoiceSearchLauncher(
+        context = context,
+        onSpeechResult = { spokenText -> performSearch(spokenText) }
+    )
+
+    BackHandler(enabled = confirmedSearchQuery != null) {
+        confirmedSearchQuery = null
+    }
+
+    LaunchedEffect(currentQueryText) {
+        if (!context.preferences.getBoolean(pauseSearchHistoryKey, false)) {
+            db.queries("%$currentQueryText%")
+                .distinctUntilChanged { old, new -> old.size == new.size }
+                .collect { history = it }
+        }
+    }
+
+    LaunchedEffect(currentQueryText) {
+        if (currentQueryText != confirmedSearchQuery) {
+            confirmedSearchQuery = null
+        }
+
+        if (currentQueryText.isNotEmpty() && confirmedSearchQuery == null) {
+            isLoadingSuggestions = true
+            delay(300.milliseconds)
+            suggestionsResult = withContext(Dispatchers.IO) {
+                Innertube.searchSuggestions(input = currentQueryText)
+            }
+            isLoadingSuggestions = false
+        } else {
+            isLoadingSuggestions = false
+            suggestionsResult = null
+        }
+    }
+
+    StaticScreenLayout(
+        title = {
+            BasicTextField(
+                state = textFieldState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = colorPalette.text,
+                    fontSize = 18.sp
+                ),
+                cursorBrush = SolidColor(colorPalette.text),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
+                decorator = { innerTextField ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (textFieldState.text.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search),
+                                style = typography.bodyLarge,
+                                color = colorPalette.text.copy(alpha = 0.5f)
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Search),
+                onKeyboardAction = {
+                    val queryText = textFieldState.text.toString()
+                    if (queryText.isNotBlank()) {
+                        performSearch(queryText)
+                    }
+                }
+            )
+        },
+        scrollable = false,
+        horizontalPadding = if (isLoadingSuggestions) 0.dp else 14.dp,
+        onBackClick = onBack,
+        actions = {
+            Crossfade(targetState = textFieldState.text.isEmpty()) { isEmpty ->
+                if (isEmpty) {
+                    IconButton(onClick = { launchVoiceSearch() }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = stringResource(id = R.string.voice_search),
+                            tint = colorPalette.text
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = {
+                            textFieldState.clearText()
+                            confirmedSearchQuery = null
+                            isLoadingSuggestions = false
+                            focusRequester.requestFocus()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = stringResource(id = R.string.clear_search),
+                            tint = colorPalette.text
+                        )
+                    }
+                }
+            }
+        }
+    ) {
+        when {
+            confirmedSearchQuery != null -> {
+                OnlineSearch(
+                    songResults = searchViewModel.songResults,
+                    albumResults = searchViewModel.albumResults,
+                    artistResults = searchViewModel.artistResults,
+                    videoResults = searchViewModel.videoResults,
+                    playlistResults = searchViewModel.playlistResults,
+                    isLoading = searchViewModel.isLoading,
+                    onAlbumClick = onAlbumClick,
+                    onArtistClick = onArtistClick,
+                    onPlaylistClick = onPlaylistClick,
+                    onViewAllClick = { category ->
+                        navController.navigate("${Routes.SearchResult}/${confirmedSearchQuery}/$category")
+                    }
+                )
+            }
+
+            currentQueryText.isNotEmpty() -> {
+
+                if (isLoadingSuggestions) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            LoadingAnimation(modifier = Modifier.size(50.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.loading),
+                                style = typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    SettingsCard {
+                        LazyColumn {
+                            suggestionsResult?.getOrNull()?.let { suggestions ->
+                                items(items = suggestions) { suggestion ->
+                                    SettingRow(
+                                        title = suggestion,
+                                        onClick = { performSearch(suggestion) },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 18.dp),
+                                        color = colorPalette.text.copy(alpha = 0.1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            history.isNotEmpty() -> {
+                HistorySection(
+                    history = history,
+                    onHistoryClick = { performSearch(it) },
+                    onDeleteClick = { query { db.delete(it) } },
+                    onClearAllClick = { query { db.clearQueries() } },
+                    colorPalette = colorPalette,
+                    playerPadding = playerPadding
+                )
+            }
+
+            else -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    //empty state
+                    SettingsColumn(
+                        title = stringResource(R.string.no_search_history),
+                        description = stringResource(id = R.string.no_search_history_description),
+                        titleAlignment = TextAlign.Center,
+                        titleStyle = typography.titleMedium,
+                        descriptionColor = colorPalette.accent,
+                        descriptionAlignment = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+    LaunchedEffect(focusWhenReady) {
+        if (focusWhenReady) {
+            focusRequester.requestFocus()
+        }
+    }
+}
