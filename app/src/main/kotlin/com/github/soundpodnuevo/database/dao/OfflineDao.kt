@@ -1,0 +1,89 @@
+package com.github.soundpodnuevo.database.dao
+
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RoomWarnings
+import androidx.room.Transaction
+import com.github.soundpodnuevo.models.DownloadedSong
+import com.github.soundpodnuevo.models.Format
+import com.github.soundpodnuevo.models.PrecachedSong
+import com.github.soundpodnuevo.models.SongWithContentLength
+import kotlinx.coroutines.flow.Flow
+
+interface OfflineDao {
+    @Query("SELECT * FROM Format WHERE songId = :songId")
+    fun format(songId: String): Flow<Format?>
+
+    @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
+    @Query("SELECT Song.*, contentLength FROM Song LEFT JOIN Format ON id = songId WHERE Song.blacklistedAt IS NULL ORDER BY Song.ROWID DESC")
+    fun songsWithContentLength(): Flow<List<SongWithContentLength>>
+
+    @Query("SELECT loudnessDb FROM Format WHERE songId = :songId")
+    fun loudnessDb(songId: String): Flow<Float?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(format: Format)
+
+    @Query("SELECT id FROM PrecachedSong")
+    fun precachedSongIds(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(precachedSong: PrecachedSong)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(downloadedSong: DownloadedSong)
+
+    @Query("UPDATE PrecachedSong SET timestamp = :timestamp WHERE id = :id")
+    suspend fun updatePrecachedTimestamp(id: String, timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM PrecachedSong WHERE id = :id")
+    suspend fun deletePrecachedSong(id: String)
+
+    @Query("DELETE FROM DownloadedSong WHERE id = :id")
+    suspend fun deleteDownloadedSong(id: String)
+
+    @Query("SELECT * FROM PrecachedSong WHERE timestamp < :threshold")
+    suspend fun oldPrecachedSongs(threshold: Long): List<PrecachedSong>
+
+    @Query("SELECT id FROM DownloadedSong")
+    fun downloadedSongIds(): Flow<List<String>>
+
+    @Query("SELECT Song.*, contentLength, downloadedAt FROM Song JOIN DownloadedSong ON Song.id = DownloadedSong.id LEFT JOIN Format ON Song.id = Format.songId WHERE Song.blacklistedAt IS NULL ORDER BY downloadedAt DESC")
+    fun downloadedSongs(): Flow<List<SongWithContentLength>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM DownloadedSong WHERE id = :id)")
+    fun isDownloaded(id: String): Flow<Boolean>
+
+    @Transaction
+    suspend fun removeOffline(songIds: List<String>) {
+        removeOfflineFormats(songIds)
+        removePrecachedSongs(songIds)
+        removeDownloadedSongs(songIds)
+    }
+
+    @Transaction
+    suspend fun clearOfflineAll() {
+        clearOfflineAllFormats()
+        clearPrecachedSongs()
+        clearDownloadedSongs()
+    }
+
+    @Query("DELETE FROM Format WHERE songId IN (:songIds)")
+    suspend fun removeOfflineFormats(songIds: List<String>)
+
+    @Query("DELETE FROM Format")
+    suspend fun clearOfflineAllFormats()
+
+    @Query("DELETE FROM PrecachedSong WHERE id IN (:songIds)")
+    suspend fun removePrecachedSongs(songIds: List<String>)
+
+    @Query("DELETE FROM PrecachedSong")
+    suspend fun clearPrecachedSongs()
+
+    @Query("DELETE FROM DownloadedSong WHERE id IN (:songIds)")
+    suspend fun removeDownloadedSongs(songIds: List<String>)
+
+    @Query("DELETE FROM DownloadedSong")
+    suspend fun clearDownloadedSongs()
+}
