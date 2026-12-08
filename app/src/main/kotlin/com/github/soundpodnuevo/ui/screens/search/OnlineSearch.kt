@@ -1,0 +1,305 @@
+package com.github.soundpodnuevo.ui.screens.search
+
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.util.UnstableApi
+import com.github.innertube.Innertube
+import com.github.soundpodnuevo.LocalPlayerPadding
+import com.github.soundpodnuevo.LocalPlayerServiceBinder
+import com.github.soundpodnuevo.R
+import com.github.soundpodnuevo.models.LocalMenuState
+import com.github.soundpodnuevo.ui.animations.LoadingAnimation
+import com.github.soundpodnuevo.ui.components.NonQueuedMediaItemMenu
+import com.github.soundpodnuevo.ui.items.AlbumItem
+import com.github.soundpodnuevo.ui.items.ArtistItem
+import com.github.soundpodnuevo.ui.items.PlaylistItem
+import com.github.soundpodnuevo.ui.items.SongItem
+import com.github.soundpodnuevo.ui.items.VideoItem
+import com.github.soundpodnuevo.ui.screens.settings.SettingsColumn
+import com.github.soundpodnuevo.ui.screens.settings.SettingsGroup
+import com.github.soundpodnuevo.utils.asMediaItem
+import com.github.soundpodnuevo.utils.forcePlay
+
+@OptIn(ExperimentalAnimationApi::class)
+@UnstableApi
+@Composable
+fun OnlineSearch(
+    songResults: List<Innertube.SongItem>?,
+    albumResults: List<Innertube.AlbumItem>?,
+    artistResults: List<Innertube.ArtistItem>?,
+    videoResults: List<Innertube.VideoItem>?,
+    playlistResults: List<Innertube.PlaylistItem>?,
+    isLoading: Boolean,
+    onAlbumClick: (String) -> Unit,
+    onArtistClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit,
+    onViewAllClick: (String) -> Unit
+) {
+    val binder = LocalPlayerServiceBinder.current
+    val menuState = LocalMenuState.current
+    val playerPadding = LocalPlayerPadding.current
+
+    androidx.compose.runtime.LaunchedEffect(songResults) {
+        songResults?.take(5)?.map(Innertube.SongItem::asMediaItem)?.let { mediaItems ->
+            binder?.preCacheManager?.preCache(mediaItems)
+        }
+    }
+
+    if (isLoading) {
+        Column(
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LoadingAnimation(
+                modifier = Modifier.size(50.dp)
+            )
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = stringResource(R.string.loading_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+
+        LazyColumn {
+            // Songs Section
+
+            if (songResults?.isNotEmpty() == true) {
+                item {
+
+
+                    SettingsGroup(
+                        title = stringResource(R.string.songs),
+                    ) {
+                        Column {
+                            songResults.take(4).forEach { song ->
+                                SongItem(
+                                    song = song,
+                                    onClick = {
+                                        binder?.stopRadio()
+                                        binder?.player?.forcePlay(song.asMediaItem)
+                                        binder?.setupRadio(
+                                            song.info?.endpoint,
+                                            song.info?.name,
+                                            song.authors?.firstOrNull()?.name
+                                        )
+                                    },
+                                    onLongClick = {
+                                        menuState.display {
+                                            NonQueuedMediaItemMenu(
+                                                onDismiss = menuState::hide,
+                                                mediaItem = song.asMediaItem,
+                                                onGoToAlbum = onAlbumClick,
+                                                onGoToArtist = onArtistClick
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.88f),
+                            )
+                        }
+
+                        val songsLabel = stringResource(id = R.string.songs)
+
+                        SettingsColumn(
+                            title = stringResource(id = R.string.view_all),
+                            titleAlignment = TextAlign.Center,
+                            onClick = { onViewAllClick(songsLabel) },
+                        )
+                    }
+                }
+            }
+
+            // Videos Section
+            if (videoResults?.isNotEmpty() == true) {
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.videos),
+                    ) {
+                        videoResults.take(4).forEach { video ->
+                            VideoItem(
+                                video = video,
+                                onClick = {
+                                    binder?.stopRadio()
+                                    binder?.player?.forcePlay(video.asMediaItem)
+                                    binder?.setupRadio(video.info?.endpoint)
+                                },
+                                onLongClick = {
+                                    menuState.display {
+                                        NonQueuedMediaItemMenu(
+                                            onDismiss = menuState::hide,
+                                            mediaItem = video.asMediaItem,
+                                            onGoToAlbum = onAlbumClick,
+                                            onGoToArtist = onArtistClick
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.88f),
+                            )
+                        }
+
+                        val videoLabel = stringResource(id = R.string.videos)
+
+                        SettingsColumn(
+                            title = stringResource(id = R.string.view_all),
+                            titleAlignment = TextAlign.Center,
+                            onClick = { onViewAllClick(videoLabel) },
+                        )
+                    }
+                }
+            }
+
+            // Albums Section
+            if (albumResults?.isNotEmpty() == true) {
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.albums),
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(albumResults.take(8)) { album ->
+                                AlbumItem(
+                                    modifier = Modifier.width(120.dp),
+                                    album = album,
+                                    onClick = { onAlbumClick(album.key) }
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.88f),
+                            )
+                        }
+
+                        val albumLabel = stringResource(id = R.string.albums)
+
+                        SettingsColumn(
+                            title = stringResource(id = R.string.view_all),
+                            titleAlignment = TextAlign.Center,
+                            onClick = { onViewAllClick(albumLabel) },
+                        )
+                    }
+                }
+            }
+            if (artistResults?.isNotEmpty() == true) {
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.artist),
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(artistResults.take(8)) { artist ->
+                                ArtistItem(
+                                    modifier = Modifier.width(120.dp),
+                                    artist = artist,
+                                    onClick = { onArtistClick(artist.key) }
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.88f),
+                            )
+                        }
+
+                        val artistLabel = stringResource(id = R.string.artists)
+
+                        SettingsColumn(
+                            title = stringResource(id = R.string.view_all),
+                            titleAlignment = TextAlign.Center,
+                            onClick = { onViewAllClick(artistLabel) },
+                        )
+                    }
+                }
+            }
+
+            // Playlists Section
+            if (playlistResults?.isNotEmpty() == true) {
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.playlists),
+                    ) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(playlistResults.take(8)) { playlist ->
+                                PlaylistItem(
+                                    modifier = Modifier.width(120.dp),
+                                    playlist = playlist,
+                                    onClick = { onPlaylistClick(playlist.key) }
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.88f),
+                            )
+                        }
+
+                        val playlistLabel = stringResource(id = R.string.playlists)
+
+                        SettingsColumn(
+                            title = stringResource(id = R.string.view_all),
+                            titleAlignment = TextAlign.Center,
+                            onClick = { onViewAllClick(playlistLabel) },
+                        )
+                    }
+                }
+            }
+            item {
+                Spacer(modifier = Modifier.height(playerPadding))
+            }
+        }
+    }
+}
