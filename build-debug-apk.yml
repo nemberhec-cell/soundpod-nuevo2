@@ -1,4 +1,4 @@
-# SoundPod Nuevo - build debug APK v3
+.github/workflows/build-debug-apk.yml
 name: Build Debug APK
 on:
   workflow_dispatch:
